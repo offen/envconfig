@@ -51,6 +51,10 @@ type Setter interface {
 // LookupEnv is a function that retrieves the value of the environment variable
 var Lookup func(string) (string, bool) = lookupEnv
 
+// ErrLookup overrides Lookup if set. Returning an error will halt all further
+// processing.
+var ErrLookup func(string) (string, bool, error) = nil
+
 func (e *ParseError) Error() string {
 	return fmt.Sprintf("envconfig.Process: assigning %[1]s to %[2]s: converting '%[3]s' to type %[4]s. details: %[5]s", e.KeyName, e.FieldName, e.Value, e.TypeName, e.Err)
 }
@@ -193,9 +197,23 @@ func Process(prefix string, spec interface{}) error {
 
 	for _, info := range infos {
 
-		value, ok := Lookup(info.Key)
-		if !ok && info.Alt != "" {
-			value, ok = Lookup(info.Alt)
+		var value string
+		var ok bool
+
+		if ErrLookup != nil {
+			var err error
+			value, ok, err = ErrLookup(info.Key)
+			if !ok && info.Alt != "" {
+				value, ok, err = ErrLookup(info.Alt)
+			}
+			if err != nil {
+				return err
+			}
+		} else {
+			value, ok = Lookup(info.Key)
+			if !ok && info.Alt != "" {
+				value, ok = Lookup(info.Alt)
+			}
 		}
 
 		def := info.Tags.Get("default")
